@@ -8,6 +8,7 @@
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
   </style>
@@ -30,16 +31,16 @@
 
     const THREAT_MESSAGES = [
       "⚠️ Cảnh báo: Tiền ăn không phải lá mít! Ăn trưa thì nhanh mà chuyển khoản chậm, bữa sau tự mang cặp lồng ngồi góc phòng!",
-      "🔥 Nhắn gửi các đồng chí nợ tiền ăn: Bún chả vẫn thơm, liên hoan vẫn zô nhiệt tình mà tiền thì lẩn đi đâu? Chuyển khoản ngay cho chủ chi kẻo bị bêu tên!",
+      "🔥 Nhắn gửi các đồng chí nợ tiền ăn: Bún chả vẫn thơm, liên hoan vẫn zô nhiệt tình mà tiền thì lẩn đi đâu? Chuyển khoản ngay cho chủ chi kẻo bị bêu tên toàn Trùm Group!",
       "🚨 Khất nợ tiền cơm là hành vi thiếu văn hóa! Ai chậm đóng chuẩn bị tinh thần bữa sau đứng rửa bát trừ nợ.",
-      "⚡ Thông báo nghiêm túc: AIS sống bằng tình cảm và sự sòng phẳng. Đừng để chủ chi phải nhìn bát cơm mà rơi nước mắt, chuyển khoản ngay và luôn!",
-      "💀 Đời ngắn ngủi, đừng để tên mình chễm chệ trên bảng nợ xấu. Uy tín lên, quét QR thanh toán ngay!",
+      "⚡ Thông báo nghiêm túc: Trùm Group sống bằng tình cảm và sự sòng phẳng. Đừng để chủ chi phải nhìn bát cơm mà rơi nước mắt, chuyển khoản ngay và luôn!",
+      "💀 Đời ngắn ngủi, đừng để tên mình chễm chệ trên bảng nợ xấu Trùm Group. Uy tín lên, quét QR thanh toán ngay!",
       "🤣 Nhà nối đuôi nhà đầy trên mõm, lúc tính Bill nhậu Ất túi không!",
       "🍑💨 Nhập tiệc tỉa mồi nhanh nhất bàn, Chốt Bill ngoảnh đuýt Ất biến luôn!",
       "🤡 Mõm anh to nhất khi ăn, Bill lên 1 phát Ất hèn ngay",
       "💅 Ất ta ngão nghệ khoe thân, Bill hơi nhiều tý lờ lờ đi ngay",
-      "😏 Tốc váy chạy vội tưởng là hay, Bill trả cái một ai chấp cháu đâu"
-          ];
+      "😏 Tốc váy chạy chạy tưởng là hay, Bill trả cái một ai chấp cháu đâu"
+    ];
 
     const formatVND = (num) => Math.round(num || 0).toLocaleString('vi-VN') + 'đ';
 
@@ -75,6 +76,53 @@
     const numberToBillInput = (num) => {
       if (num === '' || num === null || num === undefined) return '';
       return formatBillInput(String(num).replace('.', ','));
+    };
+
+    // Trích xuất tổng tiền hóa đơn từ văn bản OCR (ưu tiên dòng chứa từ khóa tổng tiền)
+    const extractBillTotalFromText = (rawText) => {
+      if (!rawText) return null;
+      const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const totalKeywords = /(t[oổô]ng\s*c[oộô]ng|t[oổô]ng\s*ti[eềê]n|t[oổô]ng\s*thanh\s*to[aá]n|th[aà]nh\s*ti[eềê]n|ph[aả]i\s*tr[aả]|c[aầ]n\s*thanh\s*to[aá]n|grand\s*total|total|amount\s*due|t[oổô]ng\b)/i;
+      const ignoreKeywords = /(ti[eềê]n\s*th[uừ]a|ti[eềê]n\s*kh[aá]ch\s*[dđ][uư]a|kh[aá]ch\s*[dđ][uư]a|change|gi[aả]m\s*gi[aá]|discount|vat|thu[eế]|sdt|hotline|tel|phone)/i;
+
+      const parseNumbersInLine = (line) => {
+        const matches = line.match(/\d{1,3}(?:[.,\s]\d{3})+(?:[.,]\d{1,2})?|\d{5,9}/g) || [];
+        return matches
+          .map(m => {
+            const digitsOnly = m.replace(/[^\d]/g, '');
+            // Tránh nhận nhầm số điện thoại (bắt đầu bằng 0 và dài >= 9 số)
+            if (digitsOnly.startsWith('0') && digitsOnly.length >= 9) return 0;
+            const num = parseInt(digitsOnly, 10);
+            return isNaN(num) ? 0 : num;
+          })
+          .filter(n => n >= 10000 && n <= 500000000);
+      };
+
+      let keywordCandidates = [];
+      let allCandidates = [];
+
+      lines.forEach((line, idx) => {
+        const nums = parseNumbersInLine(line);
+        if (nums.length === 0) return;
+        const maxInLine = Math.max(...nums);
+        const isIgnored = ignoreKeywords.test(line);
+
+        if (!isIgnored) {
+          allCandidates.push(maxInLine);
+        }
+        if (totalKeywords.test(line) && !isIgnored) {
+          keywordCandidates.push({ amount: maxInLine, idx });
+        }
+      });
+
+      if (keywordCandidates.length > 0) {
+        // Ưu tiên dòng tổng nằm gần cuối hóa đơn nhất
+        return keywordCandidates[keywordCandidates.length - 1].amount;
+      }
+      if (allCandidates.length > 0) {
+        return Math.max(...allCandidates);
+      }
+      return null;
     };
 
     // Mã hóa mật khẩu Admin bằng SHA-256 (không lưu mật khẩu gốc trong code hay database)
@@ -117,8 +165,8 @@
       }
     };
 
-    // Nén ảnh QR gọn nhẹ (<= 500px) giúp đồng bộ Google Firebase nhanh
-    const compressImageFile = (file, maxSize = 500) => {
+    // Nén ảnh gọn nhẹ giúp đồng bộ Google Firebase nhanh
+    const compressImageFile = (file, maxSize = 500, quality = 0.8) => {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onerror = () => reject(new Error('Không đọc được file ảnh'));
@@ -143,7 +191,7 @@
             ctx.fillStyle = '#FFFFFF';
             ctx.fillRect(0, 0, width, height);
             ctx.drawImage(img, 0, 0, width, height);
-            resolve(canvas.toDataURL('image/jpeg', 0.8));
+            resolve(canvas.toDataURL('image/jpeg', quality));
           };
           img.src = e.target.result;
         };
@@ -171,23 +219,131 @@
       const [randomThreat, setRandomThreat] = useState('');
       const [activeQR, setActiveQR] = useState(null);
       const [participantPopup, setParticipantPopup] = useState(null);
+      const [billHoverPopup, setBillHoverPopup] = useState(null);
+      const [activeBillModal, setActiveBillModal] = useState(null);
+      const [billZoom, setBillZoom] = useState(1);
+      const [billPan, setBillPan] = useState({ x: 0, y: 0 });
+      const [isDraggingBill, setIsDraggingBill] = useState(false);
+      const dragStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0, moved: false });
+      const [ocrStatus, setOcrStatus] = useState({ state: 'idle', message: '' });
+
       const qrFileInputRef = useRef(null);
+      const billFileInputRef = useRef(null);
+
+      const openBillModal = (billData) => {
+        setBillZoom(1);
+        setBillPan({ x: 0, y: 0 });
+        setIsDraggingBill(false);
+        setActiveBillModal(billData);
+      };
+
+      const closeBillModal = () => {
+        setActiveBillModal(null);
+        setBillZoom(1);
+        setBillPan({ x: 0, y: 0 });
+        setIsDraggingBill(false);
+      };
+
+      const adjustBillZoom = (delta) => {
+        setBillZoom(prev => {
+          const next = Math.min(4, Math.max(1, Math.round((prev + delta) * 100) / 100));
+          if (next <= 1) setBillPan({ x: 0, y: 0 });
+          return next;
+        });
+      };
+
+      const handleBillMouseDown = (e) => {
+        if (billZoom <= 1) return;
+        e.preventDefault();
+        setIsDraggingBill(true);
+        dragStartRef.current = {
+          x: e.clientX,
+          y: e.clientY,
+          panX: billPan.x,
+          panY: billPan.y,
+          moved: false
+        };
+      };
+
+      const handleBillMouseMove = (e) => {
+        if (!isDraggingBill) return;
+        const dx = e.clientX - dragStartRef.current.x;
+        const dy = e.clientY - dragStartRef.current.y;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+          dragStartRef.current.moved = true;
+        }
+        setBillPan({
+          x: dragStartRef.current.panX + dx,
+          y: dragStartRef.current.panY + dy
+        });
+      };
+
+      const handleBillMouseUp = () => {
+        setIsDraggingBill(false);
+      };
+
+      const handleBillTouchStart = (e) => {
+        if (billZoom <= 1 || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        setIsDraggingBill(true);
+        dragStartRef.current = {
+          x: t.clientX,
+          y: t.clientY,
+          panX: billPan.x,
+          panY: billPan.y,
+          moved: false
+        };
+      };
+
+      const handleBillTouchMove = (e) => {
+        if (!isDraggingBill || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        const dx = t.clientX - dragStartRef.current.x;
+        const dy = t.clientY - dragStartRef.current.y;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+          dragStartRef.current.moved = true;
+        }
+        setBillPan({
+          x: dragStartRef.current.panX + dx,
+          y: dragStartRef.current.panY + dy
+        });
+      };
+
+      const handleBillTouchEnd = () => {
+        setIsDraggingBill(false);
+      };
+
+      const handleBillImageClick = () => {
+        if (dragStartRef.current.moved) {
+          dragStartRef.current.moved = false;
+          return;
+        }
+        if (billZoom < 2) {
+          setBillZoom(2);
+        } else {
+          setBillZoom(1);
+          setBillPan({ x: 0, y: 0 });
+        }
+      };
 
       useEffect(() => {
         setRandomThreat(THREAT_MESSAGES[Math.floor(Math.random() * THREAT_MESSAGES.length)]);
       }, []);
 
-      // Đóng khung xem danh sách người tham gia khi cuộn trang hoặc bấm ra ngoài
+      // Đóng khung xem danh sách người tham gia / xem trước bill khi cuộn trang hoặc bấm ra ngoài
       useEffect(() => {
-        if (!participantPopup) return;
-        const handleClose = () => setParticipantPopup(null);
+        if (!participantPopup && !billHoverPopup) return;
+        const handleClose = () => {
+          setParticipantPopup(null);
+          setBillHoverPopup(null);
+        };
         window.addEventListener('click', handleClose);
         window.addEventListener('scroll', handleClose, true);
         return () => {
           window.removeEventListener('click', handleClose);
           window.removeEventListener('scroll', handleClose, true);
         };
-      }, [participantPopup]);
+      }, [participantPopup, billHoverPopup]);
 
       const openParticipantPopup = (e, mealId, names, pin = false) => {
         const rect = e.currentTarget.getBoundingClientRect();
@@ -201,6 +357,22 @@
           top: showAbove ? rect.top - 10 : rect.bottom + 10,
           placement: showAbove ? 'top' : 'bottom',
           pinned: pin
+        });
+      };
+
+      const openBillHoverPopup = (e, meal) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const viewportWidth = window.innerWidth || 1024;
+        const clampedLeft = Math.min(Math.max(rect.left + rect.width / 2, 150), viewportWidth - 150);
+        const showAbove = rect.top > 300;
+        setBillHoverPopup({
+          mealId: meal.id,
+          image: meal.billImage,
+          title: meal.title,
+          date: meal.date,
+          left: clampedLeft,
+          top: showAbove ? rect.top - 10 : rect.bottom + 10,
+          placement: showAbove ? 'top' : 'bottom'
         });
       };
 
@@ -323,7 +495,8 @@
         title: '',
         payerId: '',
         totalBill: '',
-        participants: []
+        participants: [],
+        billImage: ''
       });
 
       const [editingMemberId, setEditingMemberId] = useState(null);
@@ -334,6 +507,62 @@
         accountName: '',
         qrImage: ''
       });
+
+      // Xử lý upload ảnh hóa đơn + AI OCR tự động đọc tổng tiền
+      const handleBillUpload = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (!file.type.startsWith('image/')) {
+          alert('Vui lòng chọn file ảnh hóa đơn (JPG, PNG, WEBP...)!');
+          return;
+        }
+        try {
+          setOcrStatus({ state: 'scanning', message: '⏳ AI đang đọc số tiền trên hóa đơn...' });
+          const compressedBill = await compressImageFile(file, 900, 0.78);
+          setMealForm(prev => ({ ...prev, billImage: compressedBill }));
+
+          if (window.Tesseract && typeof window.Tesseract.recognize === 'function') {
+            const result = await window.Tesseract.recognize(file, 'vie+eng');
+            const detected = extractBillTotalFromText(result?.data?.text || '');
+            if (detected) {
+              setMealForm(prev => ({ ...prev, totalBill: formatBillInput(String(detected)) }));
+              setOcrStatus({
+                state: 'success',
+                message: `✅ AI đã tự điền: ${formatVND(detected)} (bạn kiểm tra lại nếu cần)`
+              });
+            } else {
+              setOcrStatus({
+                state: 'warn',
+                message: '⚠️ Đã tải ảnh lên nhưng AI chưa đọc rõ tổng tiền, vui lòng nhập tay.'
+              });
+            }
+          } else {
+            setOcrStatus({
+              state: 'warn',
+              message: '⚠️ Đã tải ảnh lên (chưa tải được bộ đọc AI, vui lòng nhập tay số tiền).'
+            });
+          }
+        } catch (err) {
+          setOcrStatus({
+            state: 'warn',
+            message: '⚠️ Không thể đọc tự động hóa đơn, vui lòng nhập tay số tiền.'
+          });
+        }
+      };
+
+      const resetMealForm = () => {
+        setMealForm({
+          date: todayStr,
+          type: 'Ăn trưa',
+          title: '',
+          payerId: '',
+          totalBill: '',
+          participants: [],
+          billImage: ''
+        });
+        setOcrStatus({ state: 'idle', message: '' });
+        if (billFileInputRef.current) billFileInputRef.current.value = '';
+      };
 
       // Xử lý mở khóa / thiết lập / đổi mật khẩu Admin
       const openAdminModal = (mode) => {
@@ -574,14 +803,7 @@
         const ok = await saveFieldToCloud('meals', nextMeals);
         if (ok) alert(wasEditing ? 'Đã cập nhật bữa ăn!' : 'Đã lưu và đồng bộ bữa ăn xong!');
 
-        setMealForm({
-          date: todayStr,
-          type: 'Ăn trưa',
-          title: '',
-          payerId: '',
-          totalBill: '',
-          participants: []
-        });
+        resetMealForm();
       };
 
       const handleDeleteMeal = async (id) => {
@@ -601,7 +823,7 @@
           return;
         }
         try {
-          const compressedDataUrl = await compressImageFile(file, 500);
+          const compressedDataUrl = await compressImageFile(file, 500, 0.8);
           setMemberForm(prev => ({ ...prev, qrImage: compressedDataUrl }));
         } catch (err) {
           alert('Không thể xử lý ảnh QR: ' + err.message);
@@ -728,7 +950,7 @@
               ].map(t => (
                 <button
                   key={t.id}
-                  onClick={() => { setActiveTab(t.id); setParticipantPopup(null); }}
+                  onClick={() => { setActiveTab(t.id); setParticipantPopup(null); setBillHoverPopup(null); }}
                   className={`px-3.5 py-2 rounded-xl text-xs md:text-sm font-bold whitespace-nowrap transition-all ${activeTab === t.id ? 'bg-white text-emerald-950 shadow-md' : 'bg-emerald-900/60 text-emerald-100 hover:bg-emerald-900'}`}
                 >
                   {t.label}
@@ -761,13 +983,13 @@
               </div>
             )}
 
-            {/* TAB 1: THÔNG BÁO ĐÒI NỢ */}
+            {/* TAB 1: THÔNG BÁO */}
             {activeTab === 'thongbao' && (
               <div className="space-y-6">
                 <div className="bg-rose-50 border-2 border-rose-500 text-rose-900 p-5 rounded-2xl shadow-md flex items-start gap-4">
                   <div className="text-3xl">👺</div>
                   <div>
-                    <h3 className="font-black text-base text-rose-700 uppercase tracking-wide mb-1">Góc Nhắc Nợ Nghiêm Khắc - AIS</h3>
+                    <h3 className="font-black text-base text-rose-700 uppercase tracking-wide mb-1">Góc Thông Báo - AIS</h3>
                     <p className="text-sm font-bold leading-relaxed">{randomThreat}</p>
                   </div>
                 </div>
@@ -857,12 +1079,75 @@
                       <button
                         onClick={() => {
                           setEditingMealId(null);
-                          setMealForm({ date: todayStr, type: 'Ăn trưa', title: '', payerId: '', totalBill: '', participants: [] });
+                          resetMealForm();
                         }}
                         className="text-xs text-rose-600 font-bold underline"
                       >
                         Hủy sửa
                       </button>
+                    )}
+                  </div>
+
+                  {/* KHUNG UPLOAD ẢNH HÓA ĐƠN + AI TỰ ĐỌC SỐ TIỀN */}
+                  <div className="bg-emerald-50/70 border border-dashed border-emerald-300 rounded-xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div className="space-y-1 flex-1">
+                      <label className="text-xs font-bold text-emerald-950 block">
+                        🧾 Upload ảnh hóa đơn — AI tự điền Tổng tiền Bill
+                      </label>
+                      <input
+                        ref={billFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleBillUpload}
+                        className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-900 file:text-white hover:file:bg-emerald-950 cursor-pointer pt-0.5"
+                      />
+                      {ocrStatus.message && (
+                        <p className={`text-xs font-semibold pt-1 ${
+                          ocrStatus.state === 'scanning'
+                            ? 'text-amber-700 animate-pulse'
+                            : ocrStatus.state === 'success'
+                              ? 'text-emerald-700'
+                              : 'text-amber-700'
+                        }`}>
+                          {ocrStatus.message}
+                        </p>
+                      )}
+                    </div>
+
+                    {mealForm.billImage && (
+                      <div className="flex items-center gap-3 bg-white p-2 rounded-xl border border-emerald-200 shadow-sm shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openBillModal({
+                            image: mealForm.billImage,
+                            title: mealForm.title || 'Xem trước hóa đơn',
+                            date: mealForm.date,
+                            totalBill: parseBillInput(mealForm.totalBill)
+                          })}
+                          className="block rounded-lg overflow-hidden border border-slate-200 hover:ring-2 hover:ring-emerald-500 transition-all"
+                          title="Bấm để xem ảnh hóa đơn toàn màn hình & phóng to"
+                        >
+                          <img
+                            src={mealForm.billImage}
+                            alt="Xem trước hóa đơn"
+                            className="w-14 h-14 object-cover"
+                          />
+                        </button>
+                        <div className="space-y-1">
+                          <span className="text-[11px] font-bold text-emerald-700 block">✓ Đã đính kèm bill</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMealForm(prev => ({ ...prev, billImage: '' }));
+                              setOcrStatus({ state: 'idle', message: '' });
+                              if (billFileInputRef.current) billFileInputRef.current.value = '';
+                            }}
+                            className="text-[11px] text-rose-600 font-bold hover:underline"
+                          >
+                            Xóa ảnh bill
+                          </button>
+                        </div>
+                      </div>
                     )}
                   </div>
 
@@ -1004,6 +1289,7 @@
                         <th className="py-2.5 px-3">Nội dung</th>
                         <th className="py-2.5 px-3">Người ứng tiền</th>
                         <th className="py-2.5 px-3">Tổng Bill</th>
+                        <th className="py-2.5 px-3 text-center">Hóa đơn</th>
                         <th className="py-2.5 px-3">Tham gia</th>
                         <th className="py-2.5 px-3">Mỗi người</th>
                         <th className="py-2.5 px-3 text-center">Thao tác</th>
@@ -1011,7 +1297,7 @@
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {meals.length === 0 ? (
-                        <tr><td colSpan="8" className="text-center py-6 text-slate-400">Chưa có bữa ăn nào được ghi nhận.</td></tr>
+                        <tr><td colSpan="9" className="text-center py-6 text-slate-400">Chưa có bữa ăn nào được ghi nhận.</td></tr>
                       ) : meals.map(n => {
                         const payer = members.find(m => m.id === n.payerId);
                         const rawParticipants = Array.isArray(n.participants) ? n.participants : [];
@@ -1038,6 +1324,31 @@
                             <td className="py-3 px-3 font-bold text-slate-900">{n.title}</td>
                             <td className="py-3 px-3 text-emerald-800 font-semibold">{payer?.name || 'Đã xóa'}</td>
                             <td className="py-3 px-3 font-bold text-emerald-950">{formatBillDisplay(n.totalBill)}</td>
+                            <td className="py-3 px-3 text-center">
+                              {n.billImage ? (
+                                <button
+                                  type="button"
+                                  onMouseEnter={(e) => openBillHoverPopup(e, n)}
+                                  onMouseLeave={() => setBillHoverPopup(null)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setBillHoverPopup(null);
+                                    openBillModal({
+                                      image: n.billImage,
+                                      title: n.title,
+                                      date: n.date,
+                                      totalBill: n.totalBill
+                                    });
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg border bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200 font-bold text-xs transition-all cursor-pointer"
+                                  title="Di chuột xem trước hoặc bấm để phóng to"
+                                >
+                                  🧾 Xem bill
+                                </button>
+                              ) : (
+                                <span className="text-xs text-slate-300">-</span>
+                              )}
+                            </td>
                             <td className="py-3 px-3">
                               <button
                                 type="button"
@@ -1077,8 +1388,11 @@
                                     title: n.title,
                                     payerId: n.payerId,
                                     totalBill: numberToBillInput(n.totalBill),
-                                    participants: n.participants || []
+                                    participants: n.participants || [],
+                                    billImage: n.billImage || ''
                                   });
+                                  setOcrStatus({ state: 'idle', message: '' });
+                                  if (billFileInputRef.current) billFileInputRef.current.value = '';
                                   window.scrollTo({ top: 0, behavior: 'smooth' });
                                 }}
                                 className="px-2.5 py-1 bg-amber-50 text-amber-700 hover:bg-amber-100 rounded text-xs font-bold"
@@ -1468,6 +1782,125 @@
               </div>
             )}
           </main>
+
+          {/* POPUP XEM TRƯỚC ẢNH HÓA ĐƠN KHI DI CHUỘT */}
+          {billHoverPopup && (
+            <div
+              style={{
+                position: 'fixed',
+                left: `${billHoverPopup.left}px`,
+                top: `${billHoverPopup.top}px`,
+                transform: billHoverPopup.placement === 'top' ? 'translate(-50%, -100%)' : 'translate(-50%, 0)'
+              }}
+              className="z-50 w-64 max-w-[90vw] bg-slate-900 text-white rounded-2xl p-2.5 shadow-2xl border border-indigo-400/40 pointer-events-none"
+            >
+              <div className="text-[11px] font-bold text-indigo-300 mb-1.5 truncate">
+                🧾 {billHoverPopup.title} · {billHoverPopup.date}
+              </div>
+              <img
+                src={billHoverPopup.image}
+                alt="Xem trước hóa đơn"
+                className="w-full max-h-64 object-contain rounded-xl bg-white"
+              />
+              <div className="text-[10px] text-slate-400 text-center mt-1.5">Bấm để phóng to & kéo xem số tiền</div>
+            </div>
+          )}
+
+          {/* MODAL XEM ẢNH HÓA ĐƠN TOÀN MÀN HÌNH + ZOOM & KÉO CHUỘT (NHƯ WINDOWS PHOTOS) */}
+          {activeBillModal && (
+            <div
+              onClick={closeBillModal}
+              className="fixed inset-0 bg-slate-950/90 backdrop-blur-sm flex flex-col items-center justify-center z-50 p-3 sm:p-4"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="relative w-full max-w-5xl max-h-[94vh] flex flex-col items-center"
+              >
+                <div className="w-full flex flex-wrap items-center justify-between gap-2 text-white mb-3 px-1">
+                  <div className="min-w-0 pr-2">
+                    <h4 className="font-black text-base truncate">🧾 {activeBillModal.title}</h4>
+                    <p className="text-xs text-slate-300">
+                      {activeBillModal.date}
+                      {activeBillModal.totalBill > 0 ? ` • Tổng Bill: ${formatBillDisplay(activeBillModal.totalBill)}` : ''}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => adjustBillZoom(-0.5)}
+                      disabled={billZoom <= 1}
+                      className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-40 text-white font-black text-base flex items-center justify-center"
+                      title="Thu nhỏ"
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setBillZoom(1); setBillPan({ x: 0, y: 0 }); }}
+                      className="px-3 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs min-w-[60px]"
+                      title="Đưa về kích thước gốc 100%"
+                    >
+                      {Math.round(billZoom * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => adjustBillZoom(0.5)}
+                      disabled={billZoom >= 4}
+                      className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-40 text-white font-black text-base flex items-center justify-center"
+                      title="Phóng to"
+                    >
+                      +
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeBillModal}
+                      className="w-9 h-9 ml-1 rounded-full bg-white/15 hover:bg-white/25 text-white font-black flex items-center justify-center"
+                      title="Đóng"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  onWheel={(e) => {
+                    e.preventDefault();
+                    adjustBillZoom(e.deltaY < 0 ? 0.25 : -0.25);
+                  }}
+                  onMouseDown={handleBillMouseDown}
+                  onMouseMove={handleBillMouseMove}
+                  onMouseUp={handleBillMouseUp}
+                  onMouseLeave={handleBillMouseUp}
+                  onTouchStart={handleBillTouchStart}
+                  onTouchMove={handleBillTouchMove}
+                  onTouchEnd={handleBillTouchEnd}
+                  className={`w-full h-[76vh] overflow-hidden rounded-2xl bg-slate-900/70 border border-white/10 flex items-center justify-center select-none touch-none ${
+                    billZoom > 1
+                      ? (isDraggingBill ? 'cursor-grabbing' : 'cursor-grab')
+                      : 'cursor-zoom-in'
+                  }`}
+                >
+                  <img
+                    src={activeBillModal.image}
+                    alt="Ảnh hóa đơn toàn màn hình"
+                    draggable={false}
+                    onClick={handleBillImageClick}
+                    style={{
+                      transform: `translate(${billPan.x}px, ${billPan.y}px) scale(${billZoom})`,
+                      transformOrigin: 'center center'
+                    }}
+                    className={`max-w-full max-h-full object-contain rounded-xl shadow-2xl bg-white ${
+                      isDraggingBill ? 'transition-none' : 'transition-transform duration-150'
+                    }`}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-400 mt-2">
+                  Cuộn chuột hoặc bấm + / − để zoom (tối đa 400%). Khi đã zoom, giữ chuột trái và kéo để di chuyển tới đoạn cần đọc.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* POPUP HIỂN THỊ DANH SÁCH NGƯỜI THAM GIA (DI CHUỘT HOẶC BẤM ĐỀU HIỆN) */}
           {participantPopup && (
