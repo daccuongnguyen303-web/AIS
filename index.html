@@ -21,7 +21,7 @@
     // =========================================================================
     // DÁN LINK FIREBASE REALTIME DATABASE CỦA BẠN VÀO GIỮA 2 DẤU NGOẶC KÉP DƯỚI ĐÂY
     // =========================================================================
-    const FIREBASE_DB_URL = "https://trum-group-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const FIREBASE_DB_URL = "https://ais-group-2199e-default-rtdb.asia-southeast1.firebasedatabase.app";
 
     const BASE_DB_URL = FIREBASE_DB_URL.replace(/\/+$/, '');
     const IS_CLOUD_ENABLED = FIREBASE_DB_URL.startsWith('https://') && FIREBASE_DB_URL.includes('firebase');
@@ -268,7 +268,7 @@
             body: JSON.stringify(value)
           });
           if (!res.ok) {
-            throw new Error(res.status === 401 ? 'Không có quyền ghi (Kiểm tra tab Rules trên Firebase)' : `Lỗi lưu HTTP ${res.status}`);
+            throw new Error(res.status === 401 ? 'Không có quyền ghi (Kiểm tra lại tab Rules trên Firebase)' : `Lỗi lưu HTTP ${res.status}`);
           }
           setHasLocalDataToPush(false);
           setSyncStatus('synced');
