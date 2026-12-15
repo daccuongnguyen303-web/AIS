@@ -25,8 +25,8 @@
 
     const BASE_DB_URL = FIREBASE_DB_URL.replace(/\/+$/, '');
     const IS_CLOUD_ENABLED = FIREBASE_DB_URL.startsWith('https://') && FIREBASE_DB_URL.includes('firebase');
-    const CLOUD_ENDPOINT = IS_CLOUD_ENABLED ? `${BASE_DB_URL}/trumgroup_data.json` : '';
-    const getCloudFieldEndpoint = (field) => IS_CLOUD_ENABLED ? `${BASE_DB_URL}/trumgroup_data/${field}.json` : '';
+    const CLOUD_ENDPOINT = IS_CLOUD_ENABLED ? `${BASE_DB_URL}/ais_data.json` : '';
+    const getCloudFieldEndpoint = (field) => IS_CLOUD_ENABLED ? `${BASE_DB_URL}/ais_data/${field}.json` : '';
 
     const THREAT_MESSAGES = [
       "⚠️ Cảnh báo: Tiền ăn không phải lá mít! Ăn trưa thì nhanh mà chuyển khoản chậm, bữa sau tự mang cặp lồng ngồi góc phòng!",
@@ -75,7 +75,7 @@
 
     // Mã hóa mật khẩu Admin bằng SHA-256 (không lưu mật khẩu gốc trong code hay database)
     const hashSecret = async (text) => {
-      const salted = `trumgroup_v1::${text}`;
+      const salted = `ais_v1::${text}`;
       if (window.crypto && window.crypto.subtle) {
         const encoded = new TextEncoder().encode(salted);
         const hashBuffer = await window.crypto.subtle.digest('SHA-256', encoded);
@@ -149,12 +149,12 @@
 
     function App() {
       const [activeTab, setActiveTab] = useState('thongbao');
-      const [members, setMembers] = useState(() => loadStorage('trumgroup_members', []));
-      const [meals, setMeals] = useState(() => loadStorage('trumgroup_meals', []));
-      const [settlements, setSettlements] = useState(() => loadStorage('trumgroup_settlements', []));
+      const [members, setMembers] = useState(() => loadStorage('ais_members', []));
+      const [meals, setMeals] = useState(() => loadStorage('ais_meals', []));
+      const [settlements, setSettlements] = useState(() => loadStorage('ais_settlements', []));
 
       // Trạng thái khóa Admin cho tab Thành viên
-      const [adminHash, setAdminHash] = useState(() => loadStorage('trumgroup_admin_hash', ''));
+      const [adminHash, setAdminHash] = useState(() => loadStorage('ais_admin_hash', ''));
       const [isAdmin, setIsAdmin] = useState(false);
       const [adminModalMode, setAdminModalMode] = useState(null); // null | 'setup' | 'unlock' | 'change'
       const [adminInput, setAdminInput] = useState({ current: '', next: '', confirm: '' });
@@ -222,17 +222,17 @@
             setSettlements(cSettlements);
             setAdminHash(cAdminHash);
 
-            saveStorage('trumgroup_members', cMembers);
-            saveStorage('trumgroup_meals', cMeals);
-            saveStorage('trumgroup_settlements', cSettlements);
-            saveStorage('trumgroup_admin_hash', cAdminHash);
+            saveStorage('ais_members', cMembers);
+            saveStorage('ais_meals', cMeals);
+            saveStorage('ais_settlements', cSettlements);
+            saveStorage('ais_admin_hash', cAdminHash);
 
-            const sessionToken = sessionStorage.getItem('trumgroup_admin_token');
+            const sessionToken = sessionStorage.getItem('ais_admin_token');
             setIsAdmin(Boolean(cAdminHash && sessionToken === cAdminHash));
             setHasLocalDataToPush(false);
           } else {
-            const localM = loadStorage('trumgroup_members', []);
-            const localMeals = loadStorage('trumgroup_meals', []);
+            const localM = loadStorage('ais_members', []);
+            const localMeals = loadStorage('ais_meals', []);
             if (localM.length > 0 || localMeals.length > 0) {
               setHasLocalDataToPush(true);
             }
@@ -250,8 +250,8 @@
         if (IS_CLOUD_ENABLED) {
           fetchFromCloud();
         } else {
-          const savedHash = loadStorage('trumgroup_admin_hash', '');
-          const sessionToken = sessionStorage.getItem('trumgroup_admin_token');
+          const savedHash = loadStorage('ais_admin_hash', '');
+          const sessionToken = sessionStorage.getItem('ais_admin_token');
           setIsAdmin(Boolean(savedHash && sessionToken === savedHash));
         }
       }, []);
@@ -355,8 +355,8 @@
           const ok = await saveFieldToCloud('adminHash', hashed);
           if (!ok) return;
           setAdminHash(hashed);
-          saveStorage('trumgroup_admin_hash', hashed);
-          sessionStorage.setItem('trumgroup_admin_token', hashed);
+          saveStorage('ais_admin_hash', hashed);
+          sessionStorage.setItem('ais_admin_token', hashed);
           setIsAdmin(true);
           setAdminModalMode(null);
           alert('Đã thiết lập mật khẩu Admin thành công! Chỉ mình bạn có mật khẩu này mới sửa được Tab Thành viên.');
@@ -373,7 +373,7 @@
             setAdminModalError('Mật khẩu Admin không chính xác!');
             return;
           }
-          sessionStorage.setItem('trumgroup_admin_token', hashed);
+          sessionStorage.setItem('ais_admin_token', hashed);
           setIsAdmin(true);
           setAdminModalMode(null);
           return;
@@ -397,15 +397,15 @@
           const ok = await saveFieldToCloud('adminHash', newHashed);
           if (!ok) return;
           setAdminHash(newHashed);
-          saveStorage('trumgroup_admin_hash', newHashed);
-          sessionStorage.setItem('trumgroup_admin_token', newHashed);
+          saveStorage('ais_admin_hash', newHashed);
+          sessionStorage.setItem('ais_admin_token', newHashed);
           setAdminModalMode(null);
           alert('Đã đổi mật khẩu Admin thành công!');
         }
       };
 
       const handleLockAdmin = () => {
-        sessionStorage.removeItem('trumgroup_admin_token');
+        sessionStorage.removeItem('ais_admin_token');
         setIsAdmin(false);
         setEditingMemberId(null);
         resetMemberForm();
@@ -537,7 +537,7 @@
           ...settlements
         ];
         setSettlements(nextSettlements);
-        saveStorage('trumgroup_settlements', nextSettlements);
+        saveStorage('ais_settlements', nextSettlements);
         await saveFieldToCloud('settlements', nextSettlements);
       };
 
@@ -545,7 +545,7 @@
         if (!confirm('Xóa lịch sử thanh toán này (nợ sẽ được tính lại)?')) return;
         const nextSettlements = settlements.filter(x => x.id !== id);
         setSettlements(nextSettlements);
-        saveStorage('trumgroup_settlements', nextSettlements);
+        saveStorage('ais_settlements', nextSettlements);
         await saveFieldToCloud('settlements', nextSettlements);
       };
 
@@ -566,7 +566,7 @@
         }
 
         setMeals(nextMeals);
-        saveStorage('trumgroup_meals', nextMeals);
+        saveStorage('ais_meals', nextMeals);
         const ok = await saveFieldToCloud('meals', nextMeals);
         if (ok) alert(wasEditing ? 'Đã cập nhật bữa ăn!' : 'Đã lưu và đồng bộ bữa ăn xong!');
 
@@ -584,7 +584,7 @@
         if (!confirm('Xóa bữa ăn này?')) return;
         const nextMeals = meals.filter(item => item.id !== id);
         setMeals(nextMeals);
-        saveStorage('trumgroup_meals', nextMeals);
+        saveStorage('ais_meals', nextMeals);
         await saveFieldToCloud('meals', nextMeals);
       };
 
@@ -643,7 +643,7 @@
         }
 
         setMembers(nextMembers);
-        saveStorage('trumgroup_members', nextMembers);
+        saveStorage('ais_members', nextMembers);
         const ok = await saveFieldToCloud('members', nextMembers);
         if (ok) alert(wasEditing ? 'Đã cập nhật thông tin thành viên!' : 'Đã thêm thành viên mới!');
         resetMemberForm();
@@ -654,7 +654,7 @@
         if (!confirm(`Xóa thành viên ${m.name}?`)) return;
         const nextMembers = members.filter(item => item.id !== m.id);
         setMembers(nextMembers);
-        saveStorage('trumgroup_members', nextMembers);
+        saveStorage('ais_members', nextMembers);
         await saveFieldToCloud('members', nextMembers);
       };
 
